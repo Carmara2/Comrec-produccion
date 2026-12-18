@@ -203,6 +203,41 @@ select:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(24,9
 .an-det-title{font-size:12px;font-weight:600;color:var(--text);margin-bottom:8px;display:flex;align-items:center;gap:6px}
 .an-det-title::after{content:'';flex:1;height:1px;background:var(--border)}
 @media(max-width:900px){.an-det-grid{grid-template-columns:1fr}}
+/* ── RESPONSIVE MÓVIL (menú arriba, campos grandes) ─────────── */
+@media(max-width:760px){
+  .topbar{height:auto;min-height:56px;padding:6px 10px;gap:8px;flex-wrap:wrap}
+  .topbar>img{height:38px!important}
+  .topbar-right{gap:8px}
+  .conn-badge,#topbarDate{display:none!important}
+  .sync-btn{padding:8px 10px}
+  .layout{flex-direction:column}
+  .sidebar{width:100%!important;flex-direction:row;padding:0;overflow-x:auto;
+    border-right:none;border-bottom:1px solid var(--border);
+    position:sticky;top:0;z-index:150;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .sidebar::-webkit-scrollbar{display:none}
+  .sidebar-section{display:none}
+  .nav-item{flex-shrink:0;white-space:nowrap;padding:12px 12px;
+    border-left:none;border-bottom:3px solid transparent}
+  .nav-item span{display:inline!important}
+  .nav-item.active{border-bottom-color:var(--blue)}
+  .main{padding:14px 10px;overflow:visible}
+  .page-sub{margin-bottom:1rem}
+  /* 16px evita el zoom automático del iPhone */
+  select,input[type=time],input[type=text],input[type=date],input[type=number]{font-size:16px!important}
+  .grid3{grid-template-columns:1fr 1fr}
+  .grid3>*,.grid2>*{min-width:0}
+  .summary-table td input,.summary-table td select{height:34px}
+  .act-btn{padding:8px}
+  .job-card-head{flex-wrap:wrap;gap:8px}
+  [id^="jdetails-"]>div{flex-wrap:wrap}
+  [id^="jedit-"] div[style*="display:flex;gap:6px"]{flex-wrap:wrap}
+  [id^="jedit-"] div[style*="display:flex;gap:6px"]>input[type=text]{flex:1 1 100%!important}
+  .aux-table{display:block;overflow-x:auto}
+  .an-kpi-grid{grid-template-columns:repeat(2,1fr)}
+}
+@media(max-width:420px){
+  .grid2,.grid3{grid-template-columns:1fr}
+}
 </style>
 </head>
 <body>
@@ -540,6 +575,35 @@ select:focus,input:focus{border-color:var(--blue);box-shadow:0 0 0 3px rgba(24,9
 <script>
 const SCRIPT_URL = "https://script.google.com/macros/s/AKfycbx56d39oolvZw4IOMYZdHdOQeXbPsYLGa5IHQ51OB0QSVTiMF6xKQHLFt1ySwfoHks30A/exec";
 
+// ── SEGURIDAD ─────────────────────────────────────────────────
+// Escapa textos antes de insertarlos en el HTML (evita inyección de código)
+function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
+// Para textos dentro de '...' en atributos onclick
+function jsq(v){return esc(String(v??'').replace(/\\/g,'\\\\').replace(/'/g,"\\'").replace(/\r?\n/g,' '));}
+
+// Clave de acceso: NO está en el código (el repositorio es público).
+// Se pide una vez en cada dispositivo y se guarda en ese navegador.
+const API_KEY_STORAGE='comrec_produccion_key';
+function getApiKey(){ try{ return localStorage.getItem(API_KEY_STORAGE)||''; }catch(e){ return ''; } }
+function pedirApiKey(mensaje){
+  const k=prompt(mensaje||'Introduce la clave de acceso de COMREC Producción:');
+  if(k===null) return false;
+  try{ localStorage.setItem(API_KEY_STORAGE,k.trim()); }catch(e){}
+  return true;
+}
+function esErrorClave(res){ return res && res.ok===false && /unauthori[sz]ed|clave/i.test(String(res.error||'')); }
+function conClave(url){ const k=getApiKey(); return k ? url+(url.includes('?')?'&':'?')+'key='+encodeURIComponent(k) : url; }
+// GET al Apps Script con clave; si la rechaza, la pide una vez y reintenta
+async function fetchJson(url,_reintento){
+  const res=await fetch(conClave(url));
+  const data=await res.json();
+  if(esErrorClave(data) && !_reintento){
+    const msg=getApiKey()?'La clave de acceso no es correcta. Vuelve a escribirla:':undefined;
+    if(pedirApiKey(msg)) return fetchJson(url,true);
+  }
+  return data;
+}
+
 let S = {
   horasAnuales: 1800,
   workers: [
@@ -639,17 +703,16 @@ function applySheetData(data){
 async function loadFromSheets(){
   setSyncStatus('loading','Sincronizando...');
   try{
-    const res = await fetch(SCRIPT_URL);
-    const data = await res.json();
+    const data = await fetchJson(SCRIPT_URL);
     if(applySheetData(data)){
       setSyncStatus('ok','Listas actualizadas');
       setTimeout(()=>{ document.getElementById('syncStatus').innerHTML=''; },3000);
       return;
     } else {
-      setSyncStatus('err','Error Sheets: '+(data.error||''));
+      setSyncStatus('err','Error Sheets: '+esc(data.error||''));
     }
   } catch(e){
-    setSyncStatus('warn','Datos locales: '+e.message);
+    setSyncStatus('warn','Datos locales: '+esc(e.message));
   }
 }
 
@@ -665,6 +728,7 @@ function showPage(p,el){
   document.querySelectorAll('.nav-item').forEach(x=>x.classList.remove('active'));
   document.getElementById('page-'+p).classList.add('active');
   el.classList.add('active');
+  if(window.innerWidth<=760){ if(el.scrollIntoView) el.scrollIntoView({inline:'center',block:'nearest',behavior:'smooth'}); window.scrollTo({top:0,behavior:'smooth'}); }
   if(p==='workers'){renderWorkersTable();updateHorasDisplay();}
   if(p==='jobs')renderJobsList();
 }
@@ -687,9 +751,9 @@ function renderTurnoGrid(){
   S.workers.filter(w=>w.tipo!=='Encargado').forEach(w=>{
     const chip=document.createElement('label');
     chip.className='wchip';chip.dataset.w=w.name;
-    chip.innerHTML=`<input type="checkbox" value="${w.name}">
-      <div class="av">${ini(w.name)}</div>
-      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;font-size:12px">${w.name}</span>`;
+    chip.innerHTML=`<input type="checkbox" value="${esc(w.name)}">
+      <div class="av">${esc(ini(w.name))}</div>
+      <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1;font-size:12px">${esc(w.name)}</span>`;
     chip.querySelector('input').addEventListener('change',e=>{
       chip.classList.toggle('sel',e.target.checked);renderNewChips();
     });
@@ -724,7 +788,7 @@ function renderNewChips(){
     const chip=document.createElement('div');
     chip.className='rwchip'+(prev.includes(name)?' sel':'');
     chip.dataset.w=name;
-    chip.innerHTML=`<div class="mav">${ini(name)}</div><span>${name}</span>`;
+    chip.innerHTML=`<div class="mav">${esc(ini(name))}</div><span>${esc(name)}</span>`;
     chip.addEventListener('click',()=>chip.classList.toggle('sel'));
     c.appendChild(chip);
   });
@@ -758,7 +822,7 @@ function onNewJobChange(){
   document.getElementById('new-subval').innerHTML=opts.map(o=>{
     const name=typeof o==='object'?o.name:o;
     const pb=typeof o==='object'?(parseFloat(o.pesoBala)||0):0;
-    return `<option value="${name}" data-peso="${pb}">${name}</option>`;
+    return `<option value="${esc(name)}" data-peso="${pb}">${esc(name)}</option>`;
   }).join('');
   sub.classList.add('on');
   onDetailChange();
@@ -854,7 +918,7 @@ function addRegistro(){
     const conflictos = checkOverlap(workers, t1, t2);
     if(conflictos.length > 0){
       const msgs = conflictos.map(c=>
-        `• ${c.worker}: ya tiene "${c.job}${c.detalle?' · '+c.detalle:''}" de ${c.t1} a ${c.t2}`
+        `• ${esc(c.worker)}: ya tiene "${esc(c.job)}${c.detalle?' · '+esc(c.detalle):''}" de ${esc(c.t1)} a ${esc(c.t2)}`
       );
       showAlert('err', 'Solapamiento detectado:<br>'+msgs.join('<br>'));
       return;
@@ -894,18 +958,18 @@ function renderSummary(){
       tr.classList.add('editing-row');
       const activeW=getActiveWorkers();
       const wList=activeW.length?activeW:S.workers.map(w=>w.name);
-      const wOpts=wList.map(w=>`<option ${w===r.trabajador?'selected':''}>${w}</option>`).join('');
-      const jobOpts=Object.keys(S.jobs).map(j=>`<option value="${j}" ${j===r.job?'selected':''}>${j}</option>`).join('');
+      const wOpts=wList.map(w=>`<option ${w===r.trabajador?'selected':''}>${esc(w)}</option>`).join('');
+      const jobOpts=Object.keys(S.jobs).map(j=>`<option value="${esc(j)}" ${j===r.job?'selected':''}>${esc(j)}</option>`).join('');
       const detOpts=r.job&&S.jobs[r.job]
-        ?S.jobs[r.job].options.map(o=>`<option ${o===r.detalle?'selected':''}>${o}</option>`).join('')
-        :`<option>${r.detalle||''}</option>`;
+        ?S.jobs[r.job].options.map(o=>`<option ${optName(o)===r.detalle?'selected':''}>${esc(optName(o))}</option>`).join('')
+        :`<option>${esc(r.detalle||'')}</option>`;
       tr.innerHTML=`<td style="color:var(--text3);font-size:11px">${i+1}</td>
         <td><select id="ew-${r.id}">${wOpts}</select></td>
-        <td><input type="time" id="et1-${r.id}" value="${r.t1}"/></td>
-        <td><input type="time" id="et2-${r.id}" value="${r.t2}"/></td>
+        <td><input type="time" id="et1-${r.id}" value="${esc(r.t1)}"/></td>
+        <td><input type="time" id="et2-${r.id}" value="${esc(r.t2)}"/></td>
         <td><select id="ej-${r.id}" onchange="onEditJobChange('${r.id}')">${jobOpts}</select></td>
         <td><select id="ed-${r.id}">${detOpts}</select></td>
-        <td><input type="text" id="eo-${r.id}" value="${r.obs}"/></td>
+        <td><input type="text" id="eo-${r.id}" value="${esc(r.obs||'')}"/></td>
         <td><div class="row-acts">
           <button class="act-btn act-save" onclick="saveEdit('${r.id}')"><i class="ti ti-check"></i> Ok</button>
           <button class="act-btn" onclick="cancelEdit()"><i class="ti ti-x"></i></button>
@@ -914,13 +978,13 @@ function renderSummary(){
       const balas=BALA_JOBS.includes(r.job)&&r.numBalas?r.numBalas:'—';
       const tons=r.numBalas&&r.pesoBala?(r.numBalas*r.pesoBala).toFixed(1)+' Tn':''; const pes=r.pesoBala>0?` (${r.pesoBala}Tn/b)`:'';
       tr.innerHTML=`<td style="color:var(--text3);font-size:11px">${i+1}</td>
-        <td><strong>${r.trabajador}</strong></td>
-        <td>${r.t1||'—'}</td><td>${r.t2||'—'}</td>
+        <td><strong>${esc(r.trabajador)}</strong></td>
+        <td>${esc(r.t1||'—')}</td><td>${esc(r.t2||'—')}</td>
         <td style="color:var(--text2)">${r.duracion_min||0}'</td>
-        <td>${r.job}</td>
-        <td style="color:var(--text2)">${r.detalle||'—'}</td>
+        <td>${esc(r.job)}</td>
+        <td style="color:var(--text2)">${esc(r.detalle||'—')}</td>
         <td style="color:var(--text2)">${balas!=='—'?balas+' balas':balas}${tons?' · '+tons:''}</td>
-        <td style="color:var(--text2);max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${r.obs||'—'}</td>
+        <td style="color:var(--text2);max-width:90px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(r.obs||'—')}</td>
         <td><div class="row-acts">
           <button class="act-btn act-edit" onclick="startEdit('${r.id}')"><i class="ti ti-edit"></i></button>
           <button class="act-btn act-del" onclick="delRegistro('${r.id}')"><i class="ti ti-trash"></i></button>
@@ -934,7 +998,7 @@ function onEditJobChange(rid){
   const job=document.getElementById('ej-'+rid).value;
   const d=document.getElementById('ed-'+rid);
   if(!job||!S.jobs[job]){d.innerHTML='<option></option>';return;}
-  d.innerHTML=S.jobs[job].options.map(o=>`<option>${o}</option>`).join('');
+  d.innerHTML=S.jobs[job].options.map(o=>`<option>${esc(optName(o))}</option>`).join('');
 }
 function startEdit(rid){editingId=rid;renderSummary();}
 function cancelEdit(){editingId=null;renderSummary();}
@@ -980,6 +1044,13 @@ function sendViaIframe(payload){
     input.name = 'payload';
     input.value = JSON.stringify(payload);
     form.appendChild(input);
+
+    // Clave de acceso (el Apps Script la lee en e.parameter.key)
+    const keyInput = document.createElement('input');
+    keyInput.type = 'hidden';
+    keyInput.name = 'key';
+    keyInput.value = getApiKey();
+    form.appendChild(keyInput);
 
     document.body.appendChild(form);
 
@@ -1073,9 +1144,9 @@ function renderWorkersTable(){
     const isEnc=w.tipo==='Encargado';
     const tr=document.createElement('tr');
     tr.innerHTML=`<td><div style="display:flex;align-items:center;gap:8px">
-      <div class="av ${isEnc?'av-enc':''}" style="width:26px;height:26px;font-size:10px">${ini(w.name)}</div>
-      ${w.name}</div></td>
-      <td><span class="badge ${isEnc?'badge-enc':'badge-op'}">${w.tipo}</span></td>
+      <div class="av ${isEnc?'av-enc':''}" style="width:26px;height:26px;font-size:10px">${esc(ini(w.name))}</div>
+      ${esc(w.name)}</div></td>
+      <td><span class="badge ${isEnc?'badge-enc':'badge-op'}">${esc(w.tipo)}</span></td>
       <td style="text-align:right"><button class="btn btn-danger" style="height:26px;padding:0 8px;font-size:12px"
         onclick="removeWorker(${i})"><i class="ti ti-trash"></i></button></td>`;
     tbody.appendChild(tr);
@@ -1110,40 +1181,40 @@ function renderJobsList(){
     const tagsHtml=cfg.options.map((o,oi)=>{
       const nm=typeof o==='object'?o.name:String(o);
       const pb=typeof o==='object'?parseFloat(o.pesoBala)||0:0;
-      return `<span class="tag">${nm}${isBala&&pb>0?' <span style="color:var(--blue);font-size:10px">'+pb+'Tn</span>':''}</span>`;
+      return `<span class="tag">${esc(nm)}${isBala&&pb>0?' <span style="color:var(--blue);font-size:10px">'+pb+'Tn</span>':''}</span>`;
     }).join('');
 
     div.innerHTML=
       '<div class="job-card-head">'+
         '<div>'+
-          '<span style="font-weight:600">'+jn+'</span>'+
-          '<span style="font-size:12px;color:var(--text2);margin-left:8px">→ '+cfg.label+'</span>'+
+          '<span style="font-weight:600">'+esc(jn)+'</span>'+
+          '<span style="font-size:12px;color:var(--text2);margin-left:8px">→ '+esc(cfg.label)+'</span>'+
           '<span class="n-badge">'+cfg.options.length+'</span>'+
         '</div>'+
         '<div style="display:flex;gap:6px">'+
-          '<button class="btn" style="height:26px;padding:0 8px;font-size:12px;background:none;border:1px solid var(--border2);color:var(--blue)" onclick="toggleEdit(\''+jn+'\')">'+
+          '<button class="btn" style="height:26px;padding:0 8px;font-size:12px;background:none;border:1px solid var(--border2);color:var(--blue)" onclick="toggleEdit(\''+jsq(jn)+'\')">'+
             '<i class="ti ti-pencil"></i> Editar'+
           '</button>'+
-          '<button class="btn btn-danger" style="height:26px;padding:0 8px;font-size:12px" onclick="removeJob(\''+jn+'\')">'+
+          '<button class="btn btn-danger" style="height:26px;padding:0 8px;font-size:12px" onclick="removeJob(\''+jsq(jn)+'\')">'+
             '<i class="ti ti-trash"></i>'+
           '</button>'+
         '</div>'+
       '</div>'+
       // Tags resumen
-      '<div class="job-card-body" id="jsummary-'+jnKey+'" style="padding:10px 14px">'+
+      '<div class="job-card-body" id="jsummary-'+esc(jnKey)+'" style="padding:10px 14px">'+
         '<div style="display:flex;flex-wrap:wrap;gap:4px">'+tagsHtml+'</div>'+
       '</div>'+
       // Panel edición (oculto por defecto)
-      '<div id="jedit-'+jnKey+'" style="display:none;border-top:1px solid var(--border);padding:14px;background:#fafaf8">'+
-        '<p style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">Detalles de '+jn+'</p>'+
-        '<div id="jdetails-'+jnKey+'"></div>'+
+      '<div id="jedit-'+esc(jnKey)+'" style="display:none;border-top:1px solid var(--border);padding:14px;background:#fafaf8">'+
+        '<p style="font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:.06em;margin-bottom:10px">Detalles de '+esc(jn)+'</p>'+
+        '<div id="jdetails-'+esc(jnKey)+'"></div>'+
         // Añadir nuevo detalle
         '<div style="margin-top:12px;padding-top:12px;border-top:1px dashed var(--border2)">'+
           '<p style="font-size:11px;font-weight:600;color:var(--text2);margin-bottom:6px">Añadir nuevo detalle</p>'+
           '<div style="display:flex;gap:6px;align-items:center">'+
-            '<input type="text" id="det-'+jnKey+'" placeholder="Nombre del detalle" style="height:32px;flex:1;font-size:13px"/>'+
-            (isBala?'<input type="number" id="peso-'+jnKey+'" min="0" step="0.1" placeholder="Tn/bala" style="height:32px;width:90px;font-size:13px;text-align:center"/>':'')+
-            '<button class="btn btn-primary" style="height:32px;padding:0 12px;font-size:13px" onclick="addDetail(\''+jn+'\')">'+
+            '<input type="text" id="det-'+esc(jnKey)+'" placeholder="Nombre del detalle" style="height:32px;flex:1;font-size:13px"/>'+
+            (isBala?'<input type="number" id="peso-'+esc(jnKey)+'" min="0" step="0.1" placeholder="Tn/bala" style="height:32px;width:90px;font-size:13px;text-align:center"/>':'')+
+            '<button class="btn btn-primary" style="height:32px;padding:0 12px;font-size:13px" onclick="addDetail(\''+jsq(jn)+'\')">'+
               '<i class="ti ti-plus"></i> Añadir'+
             '</button>'+
           '</div>'+
@@ -1173,17 +1244,17 @@ function renderDetailRows(jn){
     const row=document.createElement('div');
     row.style.cssText='display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--border)';
     row.innerHTML=
-      '<span style="flex:1;font-size:13px">'+nm+'</span>'+
+      '<span style="flex:1;font-size:13px">'+esc(nm)+'</span>'+
       (isBala?
         '<div style="display:flex;align-items:center;gap:4px">'+
           '<input type="number" value="'+pb+'" min="0" step="0.1" '+
             'style="height:28px;width:80px;font-size:12px;text-align:center;border-radius:4px;border:1px solid var(--border2)" '+
-            'onchange="updatePeso(\''+jn+'\','+oi+',this.value)" '+
+            'onchange="updatePeso(\''+jsq(jn)+'\','+oi+',this.value)" '+
             'title="Peso por bala en Tn"/>'+
           '<span style="font-size:11px;color:var(--text3)">Tn/b</span>'+
         '</div>'
       :'')+
-      '<button onclick="removeDetail(\''+jn+'\',\''+nm.replace(/'/g,"\'")+'\');renderDetailRows(\''+jn+'\')" '+
+      '<button onclick="removeDetail(\''+jsq(jn)+'\',\''+jsq(nm)+'\');renderDetailRows(\''+jsq(jn)+'\')" '+
         'style="background:none;border:none;cursor:pointer;color:var(--red);padding:2px 6px;border-radius:4px;font-size:13px" '+
         'title="Eliminar"><i class="ti ti-trash"></i></button>';
     container.appendChild(row);
@@ -1348,12 +1419,11 @@ async function fetchExportData(){
 
   try{
     const url = SCRIPT_URL+'?action=export&from='+from+'&to='+to+'&t='+Date.now();
-    const res  = await fetch(url);
-    const data = await res.json();
+    const data = await fetchJson(url);
     if(!data.ok) throw new Error(data.error||'Error del servidor');
     return data;
   } catch(e){
-    showExpAlert('err','Error al obtener datos: '+e.message);
+    showExpAlert('err','Error al obtener datos: '+esc(e.message));
     return null;
   }
 }
@@ -1687,13 +1757,12 @@ async function loadAnalytics(){
 
   try{
     const url = SCRIPT_URL+'?action=analytics&trabajo='+encodeURIComponent(trabajo)+'&t='+Date.now();
-    const res  = await fetch(url);
-    const data = await res.json();
+    const data = await fetchJson(url);
     if(!data.ok) throw new Error(data.error||'Error');
     renderAnalytics(data);
   } catch(e){
     loading.style.display='none';
-    empty.innerHTML='<i class="ti ti-alert-circle" style="font-size:40px;opacity:.3"></i><p style="margin-top:8px;font-size:13px;color:var(--red)">Error cargando datos: '+e.message+'</p>';
+    empty.innerHTML='<i class="ti ti-alert-circle" style="font-size:40px;opacity:.3"></i><p style="margin-top:8px;font-size:13px;color:var(--red)">Error cargando datos: '+esc(e.message)+'</p>';
     empty.style.display='block';
   }
 }
@@ -1722,7 +1791,7 @@ function renderAnalytics(data){
       const sec = document.createElement('div');
       sec.className='an-det-section';
       sec.innerHTML=
-        '<div class="an-det-title"><i class="ti ti-package" style="font-size:13px"></i> '+det+'</div>'+
+        '<div class="an-det-title"><i class="ti ti-package" style="font-size:13px"></i> '+esc(det)+'</div>'+
         '<div class="an-kpi-grid">'+
           '<div class="an-kpi">'+
             '<div class="an-kpi-label">Tn mes actual</div>'+
@@ -1809,7 +1878,7 @@ function renderAnalytics(data){
       const sec = document.createElement('div');
       sec.className='an-det-section';
       sec.innerHTML=
-        '<div class="an-det-title"><i class="ti ti-clock" style="font-size:13px"></i> '+det+'</div>'+
+        '<div class="an-det-title"><i class="ti ti-clock" style="font-size:13px"></i> '+esc(det)+'</div>'+
         '<div class="an-kpi-grid" style="grid-template-columns:1fr 1fr">'+
           '<div class="an-kpi">'+
             '<div class="an-kpi-label">Horas mes actual</div>'+
@@ -1856,7 +1925,7 @@ async function saveWorkersToSheets(){
     setTimeout(()=>{ alert.className='alert'; }, 4000);
   } catch(e){
     alert.className = 'alert on alert-err';
-    alert.innerHTML = '<i class="ti ti-alert-circle"></i> Error al guardar: ' + e.message;
+    alert.innerHTML = '<i class="ti ti-alert-circle"></i> Error al guardar: ' + esc(e.message);
   } finally {
     btn.disabled = false;
     btn.innerHTML = '<i class="ti ti-device-floppy"></i> Guardar en Sheets';
@@ -1877,7 +1946,7 @@ async function saveListasToSheets(){
     setTimeout(()=>{ alert.className='alert'; }, 4000);
   } catch(e) {
     alert.className = 'alert on alert-err';
-    alert.innerHTML = '<i class="ti ti-alert-circle"></i> Error al guardar: ' + e.message;
+    alert.innerHTML = '<i class="ti ti-alert-circle"></i> Error al guardar: ' + esc(e.message);
   } finally {
     btn.disabled = false;
     btn.innerHTML = '<i class="ti ti-device-floppy"></i> Guardar en Sheets';
